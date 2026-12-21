@@ -90,11 +90,21 @@ EOF
   echo "Simulating the PHP package switch..."
   ubuntu_apt apt-get -s --allow-downgrades --only-upgrade --no-remove install "$@"
 
-  printf "\nInstall these Ubuntu packages and restart Nextcloud? [yes/no] "
-  if ! IFS= read -r answer || [ "$answer" != yes ]; then
-    echo "Cancelled. Only APT metadata was refreshed."
-    exit 3
-  fi
+  # Ask until the answer is exactly yes or no. Pasted extra lines or a bare "y"
+  # are ignored instead of silently cancelling.
+  while :; do
+    printf "\nInstall these Ubuntu packages and restart Nextcloud? [yes/no] "
+    if ! IFS= read -r answer; then
+      echo
+      echo "Cancelled (no input). Only APT metadata was refreshed."
+      exit 3
+    fi
+    case "$answer" in
+      yes) break ;;
+      no) echo "Cancelled. Only APT metadata was refreshed."; exit 3 ;;
+      *) printf "Please type yes or no (ignored input: %.40s)\n" "$answer" ;;
+    esac
+  done
 
   # Fully unattended install: keep the existing config files (php.ini, Apache
   # module conf) without asking, no pagers, and no terminal input for dpkg/ucf.
