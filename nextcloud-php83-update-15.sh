@@ -96,8 +96,13 @@ EOF
     exit 3
   fi
 
-  export DEBIAN_FRONTEND=noninteractive
-  ubuntu_apt apt-get -y --allow-downgrades --only-upgrade --no-remove install "$@"
+  # Fully unattended install: keep the existing config files (php.ini, Apache
+  # module conf) without asking, no pagers, and no terminal input for dpkg/ucf.
+  export DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true
+  export UCF_FORCE_CONFFOLD=1 APT_LISTCHANGES_FRONTEND=none PAGER=cat
+  ubuntu_apt apt-get -y -q --allow-downgrades --only-upgrade --no-remove \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+    -o Dpkg::Use-Pty=0 install "$@" </dev/null
 
   for selection do
     package=${selection%%=*}
