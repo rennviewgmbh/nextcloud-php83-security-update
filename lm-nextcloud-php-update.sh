@@ -91,16 +91,20 @@ done
 
 mkdir -p "$backup"
 cp -p dockerfile docker-compose.yml "$backup"/
-echo "Dumping database..."
-docker exec "$db" sh -c '
+# Dump only the Nextcloud database (no mysql.* system tables, no routines: Nextcloud has none).
+dbname=$(docker exec -u www-data "$app" php occ config:system:get dbname 2>/dev/null || true)
+echo "Dumping Nextcloud database ${dbname:-?}..."
+docker exec -e NCDB="$dbname" "$db" sh -c '
   dump=$(command -v mariadb-dump || command -v mysqldump)
   rootpw=${MARIADB_ROOT_PASSWORD:-${MYSQL_ROOT_PASSWORD:-}}
+  name=${NCDB:-${MARIADB_DATABASE:-$MYSQL_DATABASE}}
   if [ -n "$rootpw" ]; then
-    MYSQL_PWD=$rootpw exec "$dump" -uroot --single-transaction --routines --all-databases
+    MYSQL_PWD=$rootpw exec "$dump" -uroot --single-transaction --databases "$name"
   else
     MYSQL_PWD=${MARIADB_PASSWORD:-$MYSQL_PASSWORD} exec "$dump" -u"${MARIADB_USER:-$MYSQL_USER}" \
-      --single-transaction --databases "${MARIADB_DATABASE:-$MYSQL_DATABASE}"
-  fi' > "$backup/db.sql"
+      --single-transaction --databases "$name"
+  fi' > "$backup/db.sql" ||
+  { echo "Database dump failed. Stopping; nothing else changed (backup folder: $backup)." >&2; exit 1; }
 tail -n1 "$backup/db.sql" | grep -q "Dump completed" ||
   { echo "Database dump looks incomplete ($backup/db.sql). Stopping, nothing else changed." >&2; exit 1; }
 echo "Archiving Nextcloud code and config (without data dir)..."
