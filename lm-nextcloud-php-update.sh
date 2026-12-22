@@ -34,12 +34,17 @@ app_img=$(docker inspect -f '{{.Config.Image}}' "$app"); app_img=${app_img%%:*}
 cron_img=$(docker inspect -f '{{.Config.Image}}' "$cron"); cron_img=${cron_img%%:*}
 
 from=$(awk 'toupper($1) == "FROM" {print $2; exit}' dockerfile)
-case "$from" in
+# Accept nextcloud:x.y.z-apache with or without the docker.io/ and library/ prefixes.
+from_base=${from#docker.io/}; from_base=${from_base#library/}
+case "$from_base" in
   nextcloud:[0-9]*.[0-9]*.[0-9]*-apache) ;;
   *) printf 'dockerfile FROM is "%s"; expected nextcloud:<x.y.z>-apache. Not touching it.\n' "$from" >&2
      exit 1 ;;
 esac
-cur_major=${from#nextcloud:}; cur_major=${cur_major%%.*}
+# Keep the same reference style in the new FROM line.
+from_prefix=${from%"$from_base"}
+target_ref=$from_prefix$target
+cur_major=${from_base#nextcloud:}; cur_major=${cur_major%%.*}
 tgt_major=${target#nextcloud:}; tgt_major=${tgt_major%%.*}
 [ "$cur_major" = "$tgt_major" ] ||
   { echo "Target $target is not the same Nextcloud major as $from. Refusing." >&2; exit 1; }
@@ -69,7 +74,7 @@ Plan:
   1. Backup to $backup
      (database dump, dockerfile, compose file, Nextcloud code+config without the data dir $datadir,
       old images tagged $app_img:before-php$want_php-$ts and $cron_img:before-php$want_php-$ts)
-  2. dockerfile: FROM $from  ->  FROM $target   (your other build steps stay)
+  2. dockerfile: FROM $from  ->  FROM $target_ref   (your other build steps stay)
   3. Stop $cron_svc, rebuild $app_svc and $cron_svc
   4. Recreate $app_svc (Nextcloud entrypoint upgrades $cur_nc -> $new_nc in maintenance mode), then $cron_svc
      Docker compose REPLACES the two $app_svc/$cron_svc containers (no data in them; old images kept).
@@ -120,7 +125,7 @@ EOF
 chmod 700 "$backup" "$backup/rollback.sh"; chmod 600 "$backup/db.sql"
 echo "Backup done: $backup"
 
-awk -v t="$target" 'done == 0 && toupper($1) == "FROM" {$2 = t; done = 1} {print}' "$backup/dockerfile" > dockerfile
+awk -v t="$target_ref" 'done == 0 && toupper($1) == "FROM" {$2 = t; done = 1} {print}' "$backup/dockerfile" > dockerfile
 grep -n -i '^FROM' dockerfile
 
 restore_and_fail() {
