@@ -40,3 +40,18 @@ Back up the Nextcloud database and config first.
 
 Packages installed inside a container are lost if it is recreated from its image.
 Re-run the update script after a recreate.
+
+## Compose-built Nextcloud on the official image (e.g. lm-dockerhost)
+
+For hosts where Nextcloud runs from a local `dockerfile` built `FROM nextcloud:<x.y.z>-apache`
+(PHP compiled into the official image, so apt cannot patch it). The fix is a rebuild on the
+official image that carries the patched PHP: `nextcloud:34.0.7-apache` (PHP 8.5.14).
+
+| Script | What it does |
+|---|---|
+| `lm-nextcloud-php-version-check.sh` | Read-only. PHP and Nextcloud version of app and cron, dockerfile FROM, `occ status`. PASS at PHP >= 8.5.14. |
+| `lm-nextcloud-php-update.sh` | Backs up (DB dump, code+config without data dir, dockerfile, compose file, old images tagged), switches `FROM` to the official target, rebuilds app/cron, recreates app (Nextcloud upgrades itself), then cron. Writes `rollback.sh` into the backup folder. Asks yes/no first. |
+
+Defaults: `NEXTCLOUD_DIR=/srv/docker/nextcloud`, services `app2` / `cron2` / `db2`,
+`TARGET_IMAGE=nextcloud:34.0.7-apache`, `WANT_PHP=8.5.14` (all overridable via env).
+Note: docker compose replaces the app/cron containers (stateless); old images are kept as rollback tags.
